@@ -102,14 +102,7 @@ body.staff .mgr{display:none!important}
 </div>
 <div class="actions" style="margin:0 0 14px"><button class="primary" onclick="show('members');$('m_name').focus()">+ اشتراك جديد</button><button onclick="qIncome()">إيراد سريع</button><button class="mgr" onclick="show('tx')">تسجيل مصروف</button></div>
 <div class="panel"><h3>اشتراكات تنتهي قريباً أو انتهت حديثاً</h3><div id="d_list" class="tw"></div></div>
-<div class="panel"><h3>أوقات الصالة</h3><div class="tw"><table><tr><th>اليوم</th><th>رجال صباحاً</th><th>رجال مساءً</th><th>نساء</th></tr>
-<tr><td>السبت</td><td>6 ص - 3 م</td><td>6:00 - 10:30 م</td><td>3 - 6 م</td></tr>
-<tr><td>الأحد</td><td>6 ص - 3 م</td><td>7:15 - 10:30 م</td><td>4 - 7 م</td></tr>
-<tr><td>الاثنين</td><td>6 ص - 3 م</td><td>6:00 - 10:30 م</td><td>3 - 6 م</td></tr>
-<tr><td>الثلاثاء</td><td>6 ص - 3 م</td><td>7:15 - 10:30 م</td><td>4 - 7 م</td></tr>
-<tr><td>الأربعاء</td><td>6 ص - 3 م</td><td>6:00 - 10:30 م</td><td>3 - 6 م</td></tr>
-<tr><td>الخميس</td><td>6 ص - 3 م</td><td>7:15 - 10:30 م</td><td>4 - 7 م</td></tr>
-<tr><td>الجمعة</td><td>-</td><td>4:00 - 10:00 م</td><td>مغلق</td></tr></table></div></div>
+<div class="panel"><h3>أوقات الصالة</h3><div id="hrs"></div></div>
 </section>
 
 <section id="members" class="page">
@@ -128,6 +121,7 @@ body.staff .mgr{display:none!important}
 <label>ملاحظات</label><input id="m_note">
 <div class="actions"><button class="primary" onclick="subSave()">حفظ الاشتراك</button><button onclick="subClear()">مسح</button></div>
 </div>
+<div class="panel" id="m_sum" style="display:none"></div>
 <div class="panel"><div class="row"><div><label>بحث</label><input id="s_q" oninput="rMembers()" placeholder="اسم أو هاتف"></div>
 <div><label>الحالة</label><select id="s_f" onchange="rMembers()"><option value="">الكل</option><option value="active">ساري</option><option value="soon">ينتهي قريباً</option><option value="exp">منتهي</option><option value="rest">عليه متبقي</option></select></div></div>
 <div class="tw" id="s_tbl"></div></div>
@@ -193,8 +187,9 @@ const TH=['iron','volt','clean'];function setTheme(t){document.documentElement.d
 {let t=null;try{t=localStorage.getItem('gymTheme')}catch(e){}if(!TH.includes(t))t=matchMedia('(prefers-color-scheme: dark)').matches?'iron':'clean';setTheme(t)}
 const PL=[['شهر كامل (دخول مفتوح)','m',1,120],['شهران','m',2,200],['3 أشهر','m',3,270],['6 أشهر','m',6,440],['شهر - 16 تمرين','m',1,100],['شهر - 12 تمرين','m',1,80],['شهر','f',1,70],['شهران','f',2,110],['3 أشهر','f',3,170]];
 const CATS={income:['مبيعات (مشروبات/مكملات)','إيراد آخر'],expense:['إيجار','رواتب مدربين','كهرباء/ماء','صيانة أجهزة','شراء أجهزة ومعدات','نظافة','تسويق','اتصالات','مصروف آخر'],personal:['سحب شخصي','سحب شريك'],capital:['رأس مال']};
+/* ===== ضع بيانات Supabase هنا بين علامتي الاقتباس ===== */
 const SB_URL='',SB_KEY='';
-const CFG=(()=>{try{const c=JSON.parse(localStorage.getItem('maxCfg'));if(c&&c.url&&c.key)return c}catch(e){}return SB_URL&&SB_KEY?{url:SB_URL,key:SB_KEY}:null})(),ONLINE=!!CFG;
+const CFG=(()=>{if(SB_URL&&SB_KEY)return{url:SB_URL,key:SB_KEY};try{const c=JSON.parse(localStorage.getItem('maxCfg'));if(c&&c.url&&c.key)return c}catch(e){}return null})(),ONLINE=!!CFG;
 let D=load(),me=null,tok=ONLINE?localStorage.getItem('maxTok'):null,rev=0,dirty=false,pushing=false,pt=null;
 function load(){let d;try{d=JSON.parse(localStorage.getItem(K))}catch(e){}d=d||{};
  d.plans=d.plans||PL.map((p,i)=>({id:i+1,name:p[0],g:p[1],months:p[2],price:p[3]}));
@@ -260,9 +255,16 @@ async function initSync(){const r=await pull(),has=x=>(x.subs&&x.subs.length)||(
  if(r){rev=r.rev;if(has(r.data)||!has(D))adopt(r.data);else{dirty=true;await push()}}else{rev=0;dirty=true;await push()}
  if(localStorage.getItem('maxForce')){localStorage.removeItem('maxForce');dirty=true;await push()}setStat('ok')}
 async function poll(){if(!ONLINE||!tok||!me||dirty||pushing)return;try{const r=await pull();if(r&&r.rev!==rev&&!dirty){rev=r.rev;adopt(r.data);render()}setStat('ok')}catch(e){setStat('err')}}
+let offPw=null;
+const hex=b=>Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');
+async function hashPw(pw,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:120000,hash:'SHA-256'},k,256))}
+async function saveCred(em,pw){try{const m=JSON.parse(localStorage.getItem('gymCred')||'{}'),sl=Math.random().toString(36).slice(2)+Date.now();m[em]={s:sl,h:await hashPw(pw,sl),r:localStorage.getItem('maxRole')||'s',id:localStorage.getItem('maxUid')||''};localStorage.setItem('gymCred',JSON.stringify(m))}catch(e){}}
+async function offLogin(u,p){try{const c=JSON.parse(localStorage.getItem('gymCred')||'{}')[u];if(!c||!localStorage.getItem(K)||await hashPw(p,c.s)!==c.h)return false;localStorage.setItem('maxEmail',u);localStorage.setItem('maxUid',c.id);localStorage.setItem('maxRole',c.r);tok='offline';offPw=p;$('lp').value='';$('lerr').textContent='';enter();setStat('err');return true}catch(e){return false}}
+async function resume(){if(tok!=='offline'||!offPw)return;try{const t=await sb('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:localStorage.getItem('maxEmail'),password:offPw})},0);setTok(t);localStorage.setItem('maxUid',t.user.id);offPw=null;await loadRole();const r=await pull();if(r){rev=r.rev;adopt(dirty?merge(r.data,D):r.data)}else rev=0;if(dirty||rev===0){dirty=true;await push()}render();setStat('ok')}catch(e){setStat('err')}}
+addEventListener('online',resume);setInterval(resume,20000);
 async function onLogin(){const u=$('lu').value.trim().toLowerCase(),p=$('lp').value;if(!u||!p){$('lerr').textContent='اكتب البريد وكلمة المرور';return}$('lerr').textContent='جاري الدخول...';
- try{const t=await sb('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:u,password:p})},0);setTok(t);localStorage.setItem('maxEmail',u);localStorage.setItem('maxUid',t.user.id);localStorage.removeItem('maxRole');await loadRole();await initSync();$('lp').value='';$('lerr').textContent='';enter()}
- catch(e){tok=null;$('lerr').textContent='تعذر الدخول: '+String(e&&e.message||e).slice(0,160)}}
+ try{const t=await sb('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:u,password:p})},0);setTok(t);localStorage.setItem('maxEmail',u);localStorage.setItem('maxUid',t.user.id);localStorage.removeItem('maxRole');await loadRole();await initSync();saveCred(u,p);$('lp').value='';$('lerr').textContent='';enter()}
+ catch(e){tok=null;const net=e instanceof TypeError||!navigator.onLine;if(net&&await offLogin(u,p))return;$('lerr').textContent=net?'لا يوجد اتصال. سجّل الدخول مرة واحدة بالإنترنت على هذا الجهاز أولاً':'تعذر الدخول: '+String(e&&e.message||e).slice(0,160)}}
 async function loadRole(){try{const r=await sb('/rest/v1/profiles?id=eq.'+localStorage.getItem('maxUid')+'&select=role');localStorage.setItem('maxRole',r&&r[0]&&r[0].role==='admin'?'m':'s')}catch(e){if(!localStorage.getItem('maxRole'))localStorage.setItem('maxRole','s')}}
 async function rUsr(){if(!ONLINE){$('u_tbl').innerHTML='<div class="empty">متاح فقط عند الاتصال بالإنترنت (Supabase)</div>';return}
  try{const r=await sb('/rest/v1/profiles?select=id,email,role&order=email'),my=localStorage.getItem('maxUid');
@@ -270,7 +272,8 @@ async function rUsr(){if(!ONLINE){$('u_tbl').innerHTML='<div class="empty">مت�
  catch(e){$('u_tbl').innerHTML='<div class="empty">تعذر التحميل: '+esc(String(e.message||e).slice(0,160))+'</div>'}}
 async function uRole(id,role){try{await sb('/rest/v1/profiles?id=eq.'+id,{method:'PATCH',body:JSON.stringify({role})});alert('تم تغيير الدور')}catch(e){alert('تعذر التغيير: '+String(e.message||e).slice(0,150))}rUsr()}
 function cfgSave(){const u=$('cf_url').value.trim(),k=$('cf_key').value.trim();if(u&&k)localStorage.setItem('maxCfg',JSON.stringify({url:u,key:k}));else localStorage.removeItem('maxCfg');location.reload()}
-async function boot(){if(ONLINE){$('lu').placeholder='البريد الإلكتروني';$('lu').type='email';setInterval(poll,15000);if(tok){try{await loadRole();await initSync()}catch(e){setStat('err')}}}enter()}
+function hideCfg(){const d=document.querySelector('#gate details');if(!d)return;const p=d.nextElementSibling;d.style.display='none';if(p)p.style.display='none';let tp=0,tt=0;document.querySelector('.gbox h1').onclick=()=>{const n=Date.now();tp=n-tt<2500?tp+1:1;tt=n;if(tp>=5){tp=0;d.style.display='';d.open=true;if(p)p.style.display=''}};}
+async function boot(){hideCfg();if(ONLINE){$('lu').placeholder='البريد الإلكتروني';$('lu').type='email';setInterval(poll,15000);if(tok){try{await loadRole();await initSync()}catch(e){setStat('err')}}}enter()}
 /* ---- attendance / QR ---- */
 function memberId(name,phone){const d=String(phone||'').replace(/\D/g,'').slice(-9);const m=D.subs.find(x=>x.mid&&(d?String(x.phone||'').replace(/\D/g,'').slice(-9)===d:x.name===name));return m?m.mid:++D.mseq}
 function resolveMid(c){c=String(c).trim();if(!c)return 0;const m=c.toUpperCase().match(/^MAX-?(\d+)$/);if(m)return +m[1];const d=c.replace(/\D/g,'');const s=D.subs.find(x=>(d.length>=7&&String(x.phone||'').replace(/\D/g,'').slice(-d.length)===d)||x.name===c);return s?s.mid:0}
@@ -304,13 +307,29 @@ function sums(f,t){const L=D.tx.filter(x=>x.date>=f&&x.date<=t),s=ty=>L.filter(x
 const balance=()=>D.opening+D.tx.reduce((a,t)=>a+(isIn(t)?t.amount:-t.amount),0);
 
 /* ---- render ---- */
-function rDash(){const t=today(),T=sums(t,t),M=sums(t.slice(0,8)+'01',t);$('d_in').textContent=fmt(T.inc);$('d_att').textContent=D.att.filter(a=>a.date===t).length;$('d_out').textContent=fmt(T.exp);$('d_net').textContent=fmt(M.net);$('d_bal').textContent=fmt(balance());
+const HRS0={"h": ["اليوم", "رجال صباحاً", "رجال مساءً", "نساء"], "r": [["السبت", "6 ص - 3 م", "6:00 - 10:30 م", "3 - 6 م"], ["الأحد", "6 ص - 3 م", "7:15 - 10:30 م", "4 - 7 م"], ["الاثنين", "6 ص - 3 م", "6:00 - 10:30 م", "3 - 6 م"], ["الثلاثاء", "6 ص - 3 م", "7:15 - 10:30 م", "4 - 7 م"], ["الأربعاء", "6 ص - 3 م", "6:00 - 10:30 م", "3 - 6 م"], ["الخميس", "6 ص - 3 م", "7:15 - 10:30 م", "4 - 7 م"], ["الجمعة", "-", "4:00 - 10:00 م", "مغلق"]]};
+let hrsEdit=false,hrsTmp=null;
+const hrsGet=()=>D.hours&&D.hours.r?D.hours:HRS0;
+function hrsSync(){if(!hrsTmp)return;document.querySelectorAll('#hrs input').forEach(i=>{const a=+i.dataset.i,b=+i.dataset.j;if(a<0)hrsTmp.h[b]=i.value;else if(hrsTmp.r[a])hrsTmp.r[a][b]=i.value})}
+function rHours(){const adm=me&&me.r==='m';if(hrsEdit)hrsSync();const H=hrsEdit?hrsTmp:hrsGet(),inp=(v,i,j)=>`<input style="min-width:90px" value="${esc(v)}" data-i="${i}" data-j="${j}">`;
+ $('hrs').innerHTML='<div class="tw"><table><tr>'+H.h.map((x,j)=>'<th>'+(hrsEdit?inp(x,-1,j):esc(x))+'</th>').join('')+(hrsEdit?'<th></th>':'')+'</tr>'+H.r.map((r,i)=>'<tr>'+r.map((x,j)=>'<td>'+(hrsEdit?inp(x,i,j):esc(x))+'</td>').join('')+(hrsEdit?`<td><button class="danger" onclick="hrsDel(${i})">✕</button></td>`:'')+'</tr>').join('')+'</table></div>'+(adm?(hrsEdit?'<div class="actions"><button class="primary" onclick="hrsSave()">حفظ الأوقات</button><button onclick="hrsAdd()">+ صف جديد</button><button onclick="hrsCancel()">إلغاء</button></div>':'<div class="actions"><button onclick="hrsStart()">تعديل الأوقات</button></div>'):'')}
+function hrsStart(){if(!me||me.r!=='m')return;hrsTmp=JSON.parse(JSON.stringify(hrsGet()));hrsEdit=true;rHours()}
+function hrsAdd(){hrsSync();hrsTmp.r.push(hrsTmp.h.map(()=>''));rHours()}
+function hrsDel(i){hrsSync();hrsTmp.r.splice(i,1);rHours()}
+function hrsCancel(){hrsEdit=false;hrsTmp=null;rHours()}
+function hrsSave(){if(!me||me.r!=='m')return;hrsSync();D.hours=hrsTmp;hrsEdit=false;hrsTmp=null;save()}
+function mData(mid){const L=D.subs.filter(x=>x.mid===mid).sort((a,b)=>a.start.localeCompare(b.start)),P=[];L.forEach(s=>s.pay.forEach(p=>P.push({d:p.date,a:p.amount,m:p.method,plan:s.plan,no:s.no})));P.sort((a,b)=>a.d.localeCompare(b.d));
+ return{L,P,tt:L.reduce((a,s)=>a+tot(s),0),pd:P.reduce((a,p)=>a+p.a,0),rs:L.reduce((a,s)=>a+rest(s),0)}}
+function mSum(mid){const x=mData(mid);if(!x.L.length)return;const f=x.L[0],b=$('m_sum');b.style.display='block';
+ b.innerHTML=`<h3>ملخص دفعات: ${esc(f.name)}</h3><div class="muted">${esc(f.phone)} · MAX-${mid}</div><div class="cards" style="margin-top:10px"><div class="card" data-i="🔢">عدد الدفعات<div class="num">${x.P.length}</div></div><div class="card" data-i="🧾">إجمالي المطلوب<div class="num">${fmt(x.tt)}</div></div><div class="card" data-i="💵">إجمالي المدفوع<div class="num in">${fmt(x.pd)}</div></div><div class="card" data-i="⏳">المتبقي<div class="num ${x.rs?'out':'in'}">${fmt(x.rs)}</div></div></div><div class="tw"><table><tr><th>#</th><th>التاريخ</th><th>الاشتراك</th><th>الطريقة</th><th>المبلغ</th></tr>${x.P.map((p,i)=>`<tr><td>${i+1}</td><td>${p.d}</td><td>${esc(p.plan)} (#${p.no})</td><td>${esc(p.m||'')}</td><td>${fmt(p.a)}</td></tr>`).join('')}<tr><th colspan="4">الإجمالي المدفوع</th><th>${fmt(x.pd)}</th></tr></table></div><div class="actions"><button class="good" onclick="mSumWa(${mid})">إرسال واتساب</button><button onclick="$('m_sum').style.display='none'">إغلاق</button></div>`;b.scrollIntoView({behavior:'smooth'})}
+function mSumWa(mid){const x=mData(mid);if(!x.L.length)return;const f=x.L[0];wa(f.phone,'*ملخص دفعات '+f.name+'*\n'+x.P.map((p,i)=>(i+1)+') '+p.d+' - '+fmt(p.a)+' ('+p.plan+')').join('\n')+'\nعدد الدفعات: '+x.P.length+'\nإجمالي المدفوع: '+fmt(x.pd)+'\nالمتبقي: '+fmt(x.rs))}
+function rDash(){rHours();const t=today(),T=sums(t,t),M=sums(t.slice(0,8)+'01',t);$('d_in').textContent=fmt(T.inc);$('d_att').textContent=D.att.filter(a=>a.date===t).length;$('d_out').textContent=fmt(T.exp);$('d_net').textContent=fmt(M.net);$('d_bal').textContent=fmt(balance());
  const st=D.subs.map(s=>[s,stat(s)]);$('d_act').textContent=st.filter(x=>x[1]!=='exp').length;$('d_soon').textContent=st.filter(x=>x[1]==='soon').length;$('d_exp').textContent=st.filter(x=>x[1]==='exp'&&dDiff(x[0].end,t)<=30).length;$('d_rest').textContent=fmt(D.subs.reduce((a,s)=>a+rest(s),0));
  const L=D.subs.filter(s=>dDiff(t,s.end)<=7&&dDiff(t,s.end)>=-30).sort((a,b)=>a.end.localeCompare(b.end));
  $('d_list').innerHTML=L.length?'<table><tr><th>العضو</th><th>الاشتراك</th><th>الانتهاء</th><th></th></tr>'+L.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.plan)}</td><td>${s.end} ${badge(s)}</td><td><button class="good" onclick="subWa(${s.id})">تذكير</button><button onclick="renew(${s.id})">تجديد</button></td></tr>`).join('')+'</table>':'<div class="empty">لا توجد اشتراكات قريبة الانتهاء</div>'}
-function rMembers(){const q=$('s_q').value.trim().toLowerCase(),f=$('s_f').value;let L=D.subs.slice().reverse().filter(s=>(!q||(s.name+s.phone).toLowerCase().includes(q))&&(!f||(f==='rest'?rest(s)>0:f==='exp'?stat(s)==='exp':stat(s)===f)));
+function rMembers(){const q=$('s_q').value.trim().toLowerCase(),f=$('s_f').value;const pc={};D.subs.forEach(x=>pc[x.mid]=(pc[x.mid]||0)+x.pay.length);let L=D.subs.slice().reverse().filter(s=>(!q||(s.name+s.phone).toLowerCase().includes(q))&&(!f||(f==='rest'?rest(s)>0:f==='exp'?stat(s)==='exp':stat(s)===f)));
  $('mlist').innerHTML=[...new Set(D.subs.map(s=>s.name))].map(n=>'<option value="'+esc(n)+'">').join('');
- $('s_tbl').innerHTML=L.length?'<table><tr><th>#</th><th>العضو</th><th>الاشتراك</th><th>الفترة</th><th>الحالة</th><th>المطلوب</th><th>المتبقي</th><th></th></tr>'+L.slice(0,200).map(s=>`<tr><td>${s.no}</td><td>${esc(s.name)}<div class="muted">${esc(s.phone)} · ${gl(s.g)} · MAX-${s.mid}</div></td><td>${esc(s.plan)}</td><td>${s.start}<br>${s.end}</td><td>${badge(s)}</td><td>${fmt(tot(s))}</td><td class="${rest(s)?'out':''}">${fmt(rest(s))}</td><td><button onclick="renew(${s.id})">تجديد</button>${rest(s)?`<button class="good" onclick="payMore(${s.id})">دفعة</button>`:''}<button onclick="receipt(${s.id})">إيصال</button><button onclick="card(${s.id})">بطاقة QR</button><button onclick="subWa(${s.id})">واتساب</button><button class="danger mgr" onclick="subDel(${s.id})">حذف</button></td></tr>`).join('')+'</table>':'<div class="empty">لا توجد اشتراكات</div>'}
+ $('s_tbl').innerHTML=L.length?'<table><tr><th>#</th><th>العضو</th><th>الاشتراك</th><th>الفترة</th><th>الحالة</th><th>المطلوب</th><th>المتبقي</th><th></th></tr>'+L.slice(0,200).map(s=>`<tr><td>${s.no}</td><td>${esc(s.name)}<div class="muted">${esc(s.phone)} · ${gl(s.g)} · MAX-${s.mid}</div></td><td>${esc(s.plan)}</td><td>${s.start}<br>${s.end}</td><td>${badge(s)}</td><td>${fmt(tot(s))}</td><td class="${rest(s)?'out':''}">${fmt(rest(s))}</td><td><button onclick="renew(${s.id})">تجديد</button>${rest(s)?`<button class="good" onclick="payMore(${s.id})">دفعة</button>`:''}${pc[s.mid]>1?`<button class="good" onclick="mSum(${s.mid})">ملخص الدفعات (${pc[s.mid]})</button>`:''}<button onclick="receipt(${s.id})">إيصال</button><button onclick="card(${s.id})">بطاقة QR</button><button onclick="subWa(${s.id})">واتساب</button><button class="danger mgr" onclick="subDel(${s.id})">حذف</button></td></tr>`).join('')+'</table>':'<div class="empty">لا توجد اشتراكات</div>'}
 function rDebts(){const L=D.subs.filter(s=>rest(s)>0).sort((a,b)=>rest(b)-rest(a));$('db_tbl').innerHTML=L.length?'<table><tr><th>العضو</th><th>الاشتراك</th><th>المتبقي</th><th></th></tr>'+L.map(s=>`<tr><td>${esc(s.name)}<div class="muted">${esc(s.phone)}</div></td><td>${esc(s.plan)}</td><td class="out">${fmt(rest(s))}</td><td><button class="good" onclick="payMore(${s.id})">تسديد</button><button onclick="subWa(${s.id})">تذكير</button></td></tr>`).join('')+`<tr><th colspan="2">الإجمالي</th><th class="out">${fmt(L.reduce((a,s)=>a+rest(s),0))}</th><th></th></tr></table>`:'<div class="empty">لا توجد مبالغ متبقية</div>'}
 function rTx(){const f=$('t_from').value,t=$('t_to').value,q=$('t_q').value.trim();let L=D.tx.filter(x=>(!f||x.date>=f)&&(!t||x.date<=t)&&(!q||(x.cat+x.note).includes(q))).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
  $('t_tbl').innerHTML=L.length?'<table><tr><th>التاريخ</th><th>النوع</th><th>التصنيف</th><th>المبلغ</th><th>البيان</th><th></th></tr>'+L.slice(0,300).map(x=>`<tr><td>${x.date}</td><td>${TL[x.type]}</td><td>${esc(x.cat)}</td><td class="${isIn(x)?'in':'out'}">${fmt(x.amount)}</td><td>${esc(x.note)}</td><td>${x.sub?'<span class="muted">من الاشتراك</span>':`<button class="danger" onclick="txDel(${x.id})">حذف</button>`}</td></tr>`).join('')+'</table>':'<div class="empty">لا توجد حركات</div>'}
@@ -337,6 +356,7 @@ function wipe(){if(confirm('حذف كل البيانات نهائياً؟')&&con
 function render(){if(!me)return;document.querySelectorAll('.gname').forEach(e=>e.textContent=D.name);document.title=D.name+' - الإدارة المالية';
  const a=document.querySelector('.page.active').id;({dash:rDash,att:rAtt,members:rMembers,debts:rDebts,tx:rTx,rep:()=>rep?rRep():repQ(0),set:rSet,usr:rUsr})[a]?.()}
 $('t_date').value=today();$('a_date').value=today();$('m_start').value=today();tCats();fillPlans();boot();
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('gym-sw.js').catch(()=>{}));
 </script>
 </body>
 </html>
