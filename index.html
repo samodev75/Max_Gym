@@ -92,6 +92,8 @@ body.staff .mgr{display:none!important}
 <div class="card mgr" data-i="💸">مصروفات اليوم<div class="num out" id="d_out">0</div></div>
 <div class="card mgr" data-i="📈">صافي هذا الشهر<div class="num" id="d_net">0</div></div>
 <div class="card mgr" data-i="🏦">رصيد الخزنة<div class="num" id="d_bal">0</div></div>
+<div class="card mgr" data-i="🏋️">إيرادات الاشتراكات<div class="num in" id="d_subi">0</div><div class="muted" id="d_subm"></div></div>
+<div class="card mgr" data-i="🛍️">إيرادات أخرى<div class="num in" id="d_othi">0</div><div class="muted" id="d_othm"></div></div>
 </div>
 <div class="cards">
 <div class="card" data-i="💪">اشتراكات سارية<div class="num" id="d_act">0</div></div>
@@ -324,6 +326,9 @@ function mSum(mid){const x=mData(mid);if(!x.L.length)return;const f=x.L[0],b=$('
  b.innerHTML=`<h3>ملخص دفعات: ${esc(f.name)}</h3><div class="muted">${esc(f.phone)} · MAX-${mid}</div><div class="cards" style="margin-top:10px"><div class="card" data-i="🔢">عدد الدفعات<div class="num">${x.P.length}</div></div><div class="card" data-i="🧾">إجمالي المطلوب<div class="num">${fmt(x.tt)}</div></div><div class="card" data-i="💵">إجمالي المدفوع<div class="num in">${fmt(x.pd)}</div></div><div class="card" data-i="⏳">المتبقي<div class="num ${x.rs?'out':'in'}">${fmt(x.rs)}</div></div></div><div class="tw"><table><tr><th>#</th><th>التاريخ</th><th>الاشتراك</th><th>الطريقة</th><th>المبلغ</th></tr>${x.P.map((p,i)=>`<tr><td>${i+1}</td><td>${p.d}</td><td>${esc(p.plan)} (#${p.no})</td><td>${esc(p.m||'')}</td><td>${fmt(p.a)}</td></tr>`).join('')}<tr><th colspan="4">الإجمالي المدفوع</th><th>${fmt(x.pd)}</th></tr></table></div><div class="actions"><button class="good" onclick="mSumWa(${mid})">إرسال واتساب</button><button onclick="$('m_sum').style.display='none'">إغلاق</button></div>`;b.scrollIntoView({behavior:'smooth'})}
 function mSumWa(mid){const x=mData(mid);if(!x.L.length)return;const f=x.L[0];wa(f.phone,'*ملخص دفعات '+f.name+'*\n'+x.P.map((p,i)=>(i+1)+') '+p.d+' - '+fmt(p.a)+' ('+p.plan+')').join('\n')+'\nعدد الدفعات: '+x.P.length+'\nإجمالي المدفوع: '+fmt(x.pd)+'\nالمتبقي: '+fmt(x.rs))}
 function rDash(){rHours();const t=today(),T=sums(t,t),M=sums(t.slice(0,8)+'01',t);$('d_in').textContent=fmt(T.inc);$('d_att').textContent=D.att.filter(a=>a.date===t).length;$('d_out').textContent=fmt(T.exp);$('d_net').textContent=fmt(M.net);$('d_bal').textContent=fmt(balance());
+ {const mo=t.slice(0,8)+'01',inc=D.tx.filter(x=>x.type==='income'),isS=x=>x.cat==='اشتراكات'||!!x.sub,sm=L=>L.reduce((a,x)=>a+x.amount,0),inM=x=>x.date>=mo&&x.date<=t;
+  $('d_subi').textContent=fmt(sm(inc.filter(isS)));$('d_subm').textContent='هذا الشهر: '+fmt(sm(inc.filter(x=>isS(x)&&inM(x))));
+  $('d_othi').textContent=fmt(sm(inc.filter(x=>!isS(x))));$('d_othm').textContent='هذا الشهر: '+fmt(sm(inc.filter(x=>!isS(x)&&inM(x))))}
  const st=D.subs.map(s=>[s,stat(s)]);$('d_act').textContent=st.filter(x=>x[1]!=='exp').length;$('d_soon').textContent=st.filter(x=>x[1]==='soon').length;$('d_exp').textContent=st.filter(x=>x[1]==='exp'&&dDiff(x[0].end,t)<=30).length;$('d_rest').textContent=fmt(D.subs.reduce((a,s)=>a+rest(s),0));
  const L=D.subs.filter(s=>dDiff(t,s.end)<=7&&dDiff(t,s.end)>=-30).sort((a,b)=>a.end.localeCompare(b.end));
  $('d_list').innerHTML=L.length?'<table><tr><th>العضو</th><th>الاشتراك</th><th>الانتهاء</th><th></th></tr>'+L.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.plan)}</td><td>${s.end} ${badge(s)}</td><td><button class="good" onclick="subWa(${s.id})">تذكير</button><button onclick="renew(${s.id})">تجديد</button></td></tr>`).join('')+'</table>':'<div class="empty">لا توجد اشتراكات قريبة الانتهاء</div>'}
